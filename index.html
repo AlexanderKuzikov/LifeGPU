@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeGPU — клеточный автомат Конвея на WebGL2</title>
+<style>
+:root {
+  --bg: #0a0b10;
+  --panel: rgba(15, 17, 26, 0.85);
+  --line: #262b3d;
+  --txt: #c9d2e8;
+  --dim: #78829f;
+  --acc: #57e6ff;
+  --acc2: #b45cff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); user-select: none; }
+body { font: 12px/1.5 "Cascadia Mono", Consolas, "Courier New", monospace; color: var(--txt); }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+#status {
+  position: fixed; top: 12px; left: 12px; z-index: 10;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 12px; backdrop-filter: blur(12px);
+  font-size: 12px; letter-spacing: 0.3px; pointer-events: none;
+}
+#status b { color: var(--acc); font-weight: 600; }
+
+#hint {
+  position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 10;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 14px; backdrop-filter: blur(12px); color: var(--dim);
+  font-size: 11px; white-space: nowrap; pointer-events: none;
+}
+#hint b { color: var(--txt); font-weight: 600; }
+
+#panelToggle {
+  position: fixed; top: 12px; right: 12px; z-index: 11; display: none;
+  width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--acc); font-size: 16px; cursor: pointer;
+  backdrop-filter: blur(12px);
+}
+
+#panel {
+  position: fixed; top: 12px; right: 12px; z-index: 12; width: 272px;
+  max-height: calc(100vh - 24px); overflow-y: auto; overflow-x: hidden;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  backdrop-filter: blur(14px); padding: 10px 12px 12px;
+}
+#panel::-webkit-scrollbar { width: 8px; }
+#panel::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+#panel.hidden { display: none; }
+
+.ph { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ph .logo { font-weight: 700; letter-spacing: 2px; color: var(--acc); }
+.ph .logo span { color: var(--acc2); }
+.ph button { background: none; border: none; color: var(--dim); font-size: 14px; cursor: pointer; }
+.ph button:hover { color: var(--txt); }
+
+.sec { border-top: 1px solid var(--line); padding: 8px 0 4px; }
+.stitle { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 6px; }
+
+label.row { display: flex; align-items: center; gap: 6px; margin: 5px 0; color: var(--txt); }
+label.row .name { flex: 0 0 66px; color: var(--dim); }
+label.row .val { flex: 0 0 40px; text-align: right; color: var(--acc); }
+input[type=range] { flex: 1; appearance: none; height: 3px; background: var(--line); border-radius: 2px; outline: none; }
+input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--acc); cursor: pointer; border: none;
+}
+select {
+  flex: 1; background: #12141d; color: var(--txt); border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 6px; font: inherit; outline: none; cursor: pointer;
+}
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+button.act {
+  background: #12141d; border: 1px solid var(--line); color: var(--txt);
+  border-radius: 6px; padding: 5px 6px; font: inherit; cursor: pointer;
+}
+button.act:hover { border-color: var(--acc); color: var(--acc); }
+button.act.on { border-color: var(--acc); color: var(--acc); background: rgba(87, 230, 255, 0.08); }
+
+#rulePresets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+#rulePresets button {
+  background: #12141d; border: 1px solid var(--line); color: var(--dim);
+  border-radius: 5px; padding: 3px 7px; font-size: 11px; cursor: pointer;
+}
+#rulePresets button:hover { color: var(--acc); border-color: var(--acc); }
+#rulePresets button.on { color: var(--acc); border-color: var(--acc); background: rgba(87, 230, 255, 0.08); }
+
+.bsrow { display: flex; align-items: center; gap: 2px; margin: 3px 0; }
+.bsrow .tag { flex: 0 0 16px; color: var(--dim); }
+.bsrow label { display: flex; align-items: center; justify-content: center; flex: 1; cursor: pointer; }
+.bsrow input { accent-color: var(--acc); cursor: pointer; }
+.bsrow .num { font-size: 9px; color: var(--dim); display: block; text-align: center; }
+
+#patterns { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin: 4px 0; }
+#patterns button {
+  background: #12141d; border: 1px solid var(--line); color: var(--txt);
+  border-radius: 6px; padding: 4px 5px; font-size: 11px; cursor: pointer; text-align: left;
+}
+#patterns button:hover { border-color: var(--acc2); color: var(--acc2); }
+#patterns button.on { border-color: var(--acc2); color: var(--acc2); background: rgba(180, 92, 255, 0.1); }
+.note { color: var(--dim); font-size: 10px; margin: 4px 0; line-height: 1.4; }
+
+#fatal {
+  position: fixed; inset: 0; z-index: 99; display: none;
+  align-items: center; justify-content: center; background: var(--bg);
+  color: #ff5c7a; font-size: 14px; text-align: center; padding: 40px; white-space: pre-wrap;
+}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="status"><b>gen</b> 0 · 0 fps · 0 gen/s</div>
+
+<div id="hint">
+  <b>ЛКМ</b> кисть · <b>ПКМ</b> ластик · <b>колесо</b> zoom · <b>СКМ</b> панорама ·
+  <b>Space</b> пауза · <b>S</b> шаг · <b>C</b> очистка · <b>G</b> шум · <b>H</b> панель · <b>F</b> весь экран
+</div>
+
+<button id="panelToggle" title="Показать панель (H)">☰</button>
+
+<div id="panel">
+  <div class="ph">
+    <div class="logo">LIFE<span>GPU</span></div>
+    <button id="btnHide" title="Скрыть панель (H)">✕</button>
+  </div>
+
+  <div class="sec">
+    <div class="stitle">Симуляция</div>
+    <label class="row"><span class="name">Скорость</span><input type="range" id="speed" min="1" max="60" value="8"><span class="val" id="vSpeed">8</span></label>
+    <label class="row"><span class="name">Сетка</span>
+      <select id="grid">
+        <option value="512">512²</option>
+        <option value="1024">1024²</option>
+        <option value="2048" selected>2048²</option>
+        <option value="4096">4096²</option>
+      </select>
+    </label>
+    <label class="row"><span class="name">Плотность</span><input type="range" id="density" min="1" max="80" value="18"><span class="val" id="vDensity">18%</span></label>
+    <div class="btns">
+      <button class="act" id="btnPause">⏸ Пауза</button>
+      <button class="act" id="btnStep">Шаг</button>
+      <button class="act" id="btnClear">Очистить</button>
+      <button class="act" id="btnRand">Шум</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="stitle">Правило</div>
+    <div id="rulePresets"></div>
+    <div class="bsrow" id="rowB"><span class="tag">B</span></div>
+    <div class="bsrow" id="rowS"><span class="tag">S</span></div>
+  </div>
+
+  <div class="sec">
+    <div class="stitle">Визуал</div>
+    <label class="row"><span class="name">Палитра</span>
+      <select id="palette"></select>
+    </label>
+    <label class="row"><span class="name">Хвосты</span><input type="range" id="trail" min="0" max="100" value="70"><span class="val" id="vTrail">70</span></label>
+    <label class="row"><span class="name">Bloom</span><input type="range" id="bloomAmt" min="0" max="200" value="90"><span class="val" id="vBloom">0.9</span></label>
+    <div class="btns">
+      <button class="act on" id="btnBloom">✦ Bloom вкл</button>
+      <button class="act" id="btnShot">📷 PNG</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="stitle">Объекты</div>
+    <div id="patterns"></div>
+    <div class="note">Клик по кнопке — выбрать, клик по полю — поставить. <b>R</b> — поворот, <b>ПКМ</b> — стереть фигуру, <b>Esc</b> — отмена.</div>
+    <label class="row"><span class="name">Кисть</span><input type="range" id="brush" min="1" max="24" value="4"><span class="val" id="vBrush">4</span></label>
+  </div>
+</div>
+
+<div id="fatal"></div>
+
+<script>
+"use strict";
+
+function parseRLE(rle) {
+  const body = rle.split(/\r?\n/).filter(l => !l.includes("=")).join("");
+  const rows = [];
+  let row = [], num = "";
+  for (const ch of body) {
+    if (ch >= "0" && ch <= "9") { num += ch; continue; }
+    if (ch === "b" || ch === "o") {
+      const n = num ? parseInt(num, 10) : 1; num = "";
+      for (let i = 0; i < n; i++) row.push(ch === "o" ? 1 : 0);
+    } else if (ch === "$") {
+      const n = num ? parseInt(num, 10) : 1; num = "";
+      for (let i = 0; i < n; i++) { rows.push(row); row = []; }
+    } else if (ch === "!") break;
+  }
+  if (row.length) rows.push(row);
+  const w = Math.max(...rows.map(r => r.length));
+  return rows.map(r => { while (r.length < w) r.push(0); return r; });
+}
+
+function ruleToMasks(str) {
+  const m = str.match(/B([0-8]*)\/S([0-8]*)/i);
+  if (!m) return [8, 12];
+  let b = 0, s = 0;
+  for (const ch of m[1]) b |= 1 << +ch;
+  for (const ch of m[2]) s |= 1 << +ch;
+  return [b >>> 0, s >>> 0];
+}
+
+function rotCW(m) {
+  const h = m.length, w = m[0].length;
+  const out = [];
+  for (let i = 0; i < w; i++) {
+    const r = [];
+    for (let j = 0; j < h; j++) r.push(m[h - 1 - j][i]);
+    out.push(r);
+  }
+  return out;
+}
+
+const PATTERNS = [
+  { name: "Глайдер", rle: "bo$2bo$3o!" },
+  { name: "LWSS", rle: "bo2bo$o$o3bo$4o!" },
+  { name: "Пушка Госпера", rle: "24bo$22bobo$12b2o6b2o12b2o$11bo3bo4b2o12b2o$2o8bo5bo3b2o$2o8bo3bob2o4bobo$10bo5bo7bo$11bo3bo$12b2o!" },
+  { name: "R-пентино", rle: "2o$b2o$bo!" },
+  { name: "Жёлудь", rle: "bo$3bo$2o2b3o!" },
+  { name: "Diehard", rle: "6bo$2o$bo3b3o!" },
+  { name: "Пульсар", rle: "2b3o3b3o2b$12b$o4bobo4bo$o4bobo4bo$o4bobo4bo$2b3o3b3o2b$12b$2b3o3b3o2b$o4bobo4bo$o4bobo4bo$o4bobo4bo$12b$2b3o3b3o2b!" },
+  { name: "Пентадекатлон", rle: "10o!" },
+  { name: "Блок", rle: "2o$2o!" }
+];
+for (const p of PATTERNS) p.mat = parseRLE(p.rle);
+
+const RULES = [
+  ["Конвей", "B3/S23"],
+  ["HighLife", "B36/S23"],
+  ["День/Ночь", "B3678/S34678"],
+  ["Seeds", "B2/S"],
+  ["2×2", "B36/S125"],
+  ["Лабиринт", "B3/S12345"],
+  ["Коралл", "B3/S45678"],
+  ["Отжиг", "B4678/S35678"],
+  ["Жизнь без смерти", "B3/S012345678"]
+];
+
+const PALETTES = ["Неон", "Огонь", "Кислота", "Лёд", "Закат", "Моно"];
+
+const canvas = document.getElementById("view");
+const fatal = msg => {
+  const el = document.getElementById("fatal");
+  el.style.display = "flex";
+  el.textContent = msg;
+};
+
+let gl;
+try {
+  gl = canvas.getContext("webgl2", { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+} catch (e) { gl = null; }
+if (!gl) { fatal("WebGL2 недоступен. Обновите браузер или включите аппаратное ускорение."); throw new Error("no webgl2"); }
+
+canvas.addEventListener("webglcontextlost", e => {
+  e.preventDefault();
+  fatal("Контекст WebGL потерян. Перезагрузите страницу.");
+});
+
+const VS = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const SIM_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState;
+uniform uint uBirth;
+uniform uint uSurvive;
+uniform float uDecay;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 sz = textureSize(uState, 0);
+  int n = 0;
+  for (int dy = -1; dy <= 1; ++dy)
+  for (int dx = -1; dx <= 1; ++dx) {
+    if (dx == 0 && dy == 0) continue;
+    ivec2 q = (p + ivec2(dx, dy) + sz) % sz;
+    n += int(texelFetch(uState, q, 0).r > 0.5);
+  }
+  vec4 c = texelFetch(uState, p, 0);
+  bool alive = c.r > 0.5;
+  uint bit = 1u << uint(n);
+  bool next = alive ? (uSurvive & bit) != 0u : (uBirth & bit) != 0u;
+  float age = next ? min(c.g + 0.016, 1.0) : 0.0;
+  float heat = next ? 1.0 : c.b * uDecay;
+  outColor = vec4(next ? 1.0 : 0.0, age, heat, 1.0);
+}`;
+
+const MOD_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState;
+uniform sampler2D uStamp;
+uniform int uMode;
+uniform vec2 uPos;
+uniform float uBrushCells;
+uniform float uGridN;
+uniform vec2 uStampMin;
+uniform vec2 uStampCells;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec2 uv = fract(vUv);
+  vec4 c = texelFetch(uState, p, 0);
+  bool alive = c.r > 0.5;
+  float age = c.g;
+  float heat = c.b;
+  if (uMode == 1 || uMode == 2) {
+    vec2 d = uv - uPos;
+    d -= floor(d + 0.5);
+    bool hit = length(d) * uGridN <= uBrushCells;
+    if (uMode == 1 && hit) alive = true;
+    if (uMode == 2 && hit) { alive = false; age = 0.0; heat = 0.0; }
+  } else if (uMode == 3 || uMode == 4) {
+    vec2 l = (uv - uStampMin) * uGridN / uStampCells;
+    if (all(greaterThanEqual(l, vec2(0.0))) && all(lessThan(l, vec2(1.0)))) {
+      float s = texelFetch(uStamp, ivec2(l * uStampCells), 0).r;
+      if (s > 0.5) {
+        if (uMode == 3) alive = true;
+        else { alive = false; age = 0.0; heat = 0.0; }
+      }
+    }
+  }
+  if (alive && c.r <= 0.5) { age = 0.0; heat = 1.0; }
+  outColor = vec4(alive ? 1.0 : 0.0, age, heat, 1.0);
+}`;
+
+const COPY_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uOld;
+out vec4 outColor;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 sz = textureSize(uOld, 0);
+  if (p.x >= sz.x || p.y >= sz.y) { outColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
+  outColor = texelFetch(uOld, p, 0);
+}`;
+
+const RENDER_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState;
+uniform sampler2D uStamp;
+uniform int uPalette;
+uniform vec2 uCenter;
+uniform float uZoom;
+uniform float uAspect;
+uniform int uShowGhost;
+uniform float uGridN;
+uniform vec2 uStampMin;
+uniform vec2 uStampCells;
+in vec2 vUv;
+out vec4 outColor;
+
+vec3 pal(int id, float t) {
+  t = clamp(t, 0.0, 1.0);
+  if (id == 0) {
+    return t < 0.5 ? mix(vec3(0.35, 1.0, 0.95), vec3(0.55, 0.35, 1.0), t * 2.0)
+                   : mix(vec3(0.55, 0.35, 1.0), vec3(1.0, 0.25, 0.55), t * 2.0 - 1.0);
+  }
+  if (id == 1) {
+    return t < 0.5 ? mix(vec3(1.0, 0.95, 0.6), vec3(1.0, 0.45, 0.05), t * 2.0)
+                   : mix(vec3(1.0, 0.45, 0.05), vec3(0.45, 0.08, 0.02), t * 2.0 - 1.0);
+  }
+  if (id == 2) {
+    return t < 0.5 ? mix(vec3(0.9, 1.0, 0.2), vec3(0.2, 1.0, 0.25), t * 2.0)
+                   : mix(vec3(0.2, 1.0, 0.25), vec3(0.0, 0.45, 0.35), t * 2.0 - 1.0);
+  }
+  if (id == 3) {
+    return t < 0.5 ? mix(vec3(1.0), vec3(0.55, 0.8, 1.0), t * 2.0)
+                   : mix(vec3(0.55, 0.8, 1.0), vec3(0.1, 0.15, 0.7), t * 2.0 - 1.0);
+  }
+  if (id == 4) {
+    return t < 0.5 ? mix(vec3(1.0, 0.8, 0.15), vec3(1.0, 0.2, 0.45), t * 2.0)
+                   : mix(vec3(1.0, 0.2, 0.45), vec3(0.5, 0.1, 0.9), t * 2.0 - 1.0);
+  }
+  return mix(vec3(1.0), vec3(0.25), t);
+}
+
+void main() {
+  vec2 wuv = uCenter + (vUv - 0.5) * vec2(uAspect, 1.0) / uZoom;
+  vec2 uv = fract(wuv);
+  vec4 c = texture(uState, uv);
+  float alive = step(0.5, c.r);
+  vec3 col = vec3(0.010, 0.011, 0.018);
+  col = mix(col, pal(uPalette, c.g), alive);
+  col += pal(uPalette, 0.85) * (c.b * (1.0 - alive)) * 0.55;
+  if (uShowGhost == 1) {
+    vec2 l = (uv - fract(uStampMin)) * uGridN / uStampCells;
+    if (all(greaterThanEqual(l, vec2(0.0))) && all(lessThan(l, vec2(1.0)))) {
+      float s = texelFetch(uStamp, ivec2(l * uStampCells), 0).r;
+      if (s > 0.5) col = mix(col, vec3(0.35, 1.0, 0.9), 0.5);
+    }
+  }
+  vec2 q = vUv - 0.5;
+  col *= 1.0 - 0.5 * dot(q, q);
+  outColor = vec4(col, 1.0);
+}`;
+
+const BRIGHT_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUv).rgb;
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  float k = smoothstep(0.30, 0.75, l);
+  outColor = vec4(c * k, 1.0);
+}`;
+
+const BLUR_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUv).rgb * 0.227027;
+  c += (texture(uTex, vUv + uDir * 1.3846154).rgb + texture(uTex, vUv - uDir * 1.3846154).rgb) * 0.3162162;
+  c += (texture(uTex, vUv + uDir * 3.2307692).rgb + texture(uTex, vUv - uDir * 3.2307692).rgb) * 0.0702703;
+  outColor = vec4(c, 1.0);
+}`;
+
+const COMP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uIntensity;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  vec3 s = texture(uScene, vUv).rgb;
+  vec3 b = texture(uBloom, vUv).rgb;
+  outColor = vec4(s + b * uIntensity, 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error("Shader: " + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+function makeProgram(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error("Link: " + gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+let simP, modP, copyP, renderP, brightP, blurP, compP;
+try {
+  simP = makeProgram(SIM_FS);
+  modP = makeProgram(MOD_FS);
+  copyP = makeProgram(COPY_FS);
+  renderP = makeProgram(RENDER_FS);
+  brightP = makeProgram(BRIGHT_FS);
+  blurP = makeProgram(BLUR_FS);
+  compP = makeProgram(COMP_FS);
+} catch (e) { fatal("Ошибка компиляции шейдеров:\n" + e.message); throw e; }
+
+const ulo = new Map();
+function U(p, name) {
+  let m = ulo.get(p);
+  if (!m) { m = new Map(); ulo.set(p, m); }
+  if (!m.has(name)) m.set(name, gl.getUniformLocation(p, name));
+  return m.get(name);
+}
+
+function makeTarget(w, h, filter, wrap) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { tex, fbo, w, h };
+}
+
+function killTarget(t) {
+  if (!t) return;
+  gl.deleteTexture(t.tex);
+  gl.deleteFramebuffer(t.fbo);
+}
+
+const S = {
+  gridN: 2048,
+  birth: 8,
+  survive: 12,
+  speed: 8,
+  paused: false,
+  decay: 0.9365,
+  palette: 0,
+  bloom: true,
+  bloomAmt: 0.9,
+  density: 0.18,
+  brush: 4,
+  zoom: 1,
+  centerX: 0.5,
+  centerY: 0.5,
+  pattern: -1,
+  rot: 0,
+  gen: 0
+};
+
+let simA = makeTarget(S.gridN, S.gridN, gl.NEAREST, gl.REPEAT);
+let simB = makeTarget(S.gridN, S.gridN, gl.NEAREST, gl.REPEAT);
+let sceneT = null, bloomA = null, bloomB = null;
+
+const stampTex = gl.createTexture();
+let stampW = 1, stampH = 1;
+{
+  gl.bindTexture(gl.TEXTURE_2D, stampTex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+}
+
+const ghost = { u: 0, v: 0, visible: false };
+let fps = 60;
+
+function uploadStampMatrix(m) {
+  stampH = m.length;
+  stampW = m[0].length;
+  const data = new Uint8Array(stampW * stampH * 4);
+  for (let y = 0; y < stampH; y++) {
+    for (let x = 0; x < stampW; x++) {
+      const i = (y * stampW + x) * 4;
+      data[i] = m[stampH - 1 - y][x] ? 255 : 0;
+      data[i + 3] = 255;
+    }
+  }
+  gl.bindTexture(gl.TEXTURE_2D, stampTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, stampW, stampH, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+}
+
+function simStep(decay) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, simB.fbo);
+  gl.viewport(0, 0, S.gridN, S.gridN);
+  gl.useProgram(simP);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, simA.tex);
+  gl.uniform1i(U(simP, "uState"), 0);
+  gl.uniform1ui(U(simP, "uBirth"), S.birth >>> 0);
+  gl.uniform1ui(U(simP, "uSurvive"), S.survive >>> 0);
+  gl.uniform1f(U(simP, "uDecay"), decay);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const t = simA; simA = simB; simB = t;
+  S.gen++;
+}
+
+function applyModify(mode, posU, posV) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, simB.fbo);
+  gl.viewport(0, 0, S.gridN, S.gridN);
+  gl.useProgram(modP);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, simA.tex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, stampTex);
+  gl.uniform1i(U(modP, "uState"), 0);
+  gl.uniform1i(U(modP, "uStamp"), 1);
+  gl.uniform1i(U(modP, "uMode"), mode);
+  gl.uniform2f(U(modP, "uPos"), posU, posV);
+  gl.uniform1f(U(modP, "uBrushCells"), S.brush);
+  gl.uniform1f(U(modP, "uGridN"), S.gridN);
+  gl.uniform2f(U(modP, "uStampMin"), ghost.u, ghost.v);
+  gl.uniform2f(U(modP, "uStampCells"), stampW, stampH);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const t = simA; simA = simB; simB = t;
+}
+
+function clearGrid() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, simA.fbo);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  S.gen = 0;
+}
+
+function randomize(density) {
+  const n = S.gridN;
+  const data = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) {
+    const a = Math.random() < density ? 255 : 0;
+    data[i * 4] = a;
+    data[i * 4 + 2] = a;
+    data[i * 4 + 3] = 255;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, simA.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  S.gen = 0;
+}
+
+function setGrid(n) {
+  n = n | 0;
+  if (n === S.gridN) return;
+  const oldA = simA, oldB = simB;
+  S.gridN = n;
+  simA = makeTarget(n, n, gl.NEAREST, gl.REPEAT);
+  simB = makeTarget(n, n, gl.NEAREST, gl.REPEAT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, simA.fbo);
+  gl.viewport(0, 0, n, n);
+  gl.useProgram(copyP);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, oldA.tex);
+  gl.uniform1i(U(copyP, "uOld"), 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  killTarget(oldA);
+  killTarget(oldB);
+}
+
+function renderScene(aspect) {
+  gl.useProgram(renderP);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, simA.tex);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, stampTex);
+  gl.uniform1i(U(renderP, "uState"), 0);
+  gl.uniform1i(U(renderP, "uStamp"), 1);
+  gl.uniform1i(U(renderP, "uPalette"), S.palette);
+  gl.uniform2f(U(renderP, "uCenter"), S.centerX, S.centerY);
+  gl.uniform1f(U(renderP, "uZoom"), S.zoom);
+  gl.uniform1f(U(renderP, "uAspect"), aspect);
+  gl.uniform1i(U(renderP, "uShowGhost"), (S.pattern >= 0 && ghost.visible) ? 1 : 0);
+  gl.uniform1f(U(renderP, "uGridN"), S.gridN);
+  gl.uniform2f(U(renderP, "uStampMin"), ghost.u, ghost.v);
+  gl.uniform2f(U(renderP, "uStampCells"), stampW, stampH);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function draw() {
+  const w = canvas.width, h = canvas.height;
+  const aspect = w / h;
+  if (S.bloom && bloomA) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, sceneT.fbo);
+    gl.viewport(0, 0, w, h);
+    renderScene(aspect);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+    gl.viewport(0, 0, bloomA.w, bloomA.h);
+    gl.useProgram(brightP);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sceneT.tex);
+    gl.uniform1i(U(brightP, "uTex"), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
+    gl.viewport(0, 0, bloomB.w, bloomB.h);
+    gl.useProgram(blurP);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+    gl.uniform1i(U(blurP, "uTex"), 0);
+    gl.uniform2f(U(blurP, "uDir"), 1 / bloomA.w, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+    gl.useProgram(blurP);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+    gl.uniform1i(U(blurP, "uTex"), 0);
+    gl.uniform2f(U(blurP, "uDir"), 0, 1 / bloomB.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(compP);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, sceneT.tex);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+    gl.uniform1i(U(compP, "uScene"), 0);
+    gl.uniform1i(U(compP, "uBloom"), 1);
+    gl.uniform1f(U(compP, "uIntensity"), S.bloomAmt);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    renderScene(aspect);
+  }
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(2, Math.round(canvas.clientWidth * dpr));
+  const h = Math.max(2, Math.round(canvas.clientHeight * dpr));
+  if (w === canvas.width && h === canvas.height && sceneT) return;
+  canvas.width = w;
+  canvas.height = h;
+  killTarget(sceneT);
+  killTarget(bloomA);
+  killTarget(bloomB);
+  sceneT = makeTarget(w, h, gl.NEAREST, gl.CLAMP_TO_EDGE);
+  const bw = Math.max(2, w >> 1), bh = Math.max(2, h >> 1);
+  bloomA = makeTarget(bw, bh, gl.LINEAR, gl.CLAMP_TO_EDGE);
+  bloomB = makeTarget(bw, bh, gl.LINEAR, gl.CLAMP_TO_EDGE);
+}
+
+function countPop() {
+  const n = S.gridN;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, simA.fbo);
+  const px = new Uint8Array(n * n * 4);
+  gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let c = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i] > 127) c++;
+  return c;
+}
+
+function normXY(e) {
+  const r = canvas.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height];
+}
+
+function screenToGrid(sx, sy) {
+  const aspect = canvas.width / canvas.height;
+  const wx = (sx - 0.5) * aspect / S.zoom + S.centerX;
+  const wy = (sy - 0.5) / S.zoom + S.centerY;
+  return [((wx % 1) + 1) % 1, ((wy % 1) + 1) % 1];
+}
+
+function updateGhost(e) {
+  const [sx, sy] = normXY(e);
+  const [gx, gy] = screenToGrid(sx, sy);
+  const cx = Math.floor(gx * S.gridN);
+  const cy = Math.floor(gy * S.gridN);
+  ghost.u = (cx - (stampW >> 1)) / S.gridN;
+  ghost.v = (cy - (stampH >> 1)) / S.gridN;
+  ghost.visible = true;
+}
+
+function selectPattern(i) {
+  if (S.pattern === i) { deselectPattern(); return; }
+  S.pattern = i;
+  S.rot = 0;
+  uploadStampMatrix(PATTERNS[i].mat);
+  syncPatternUI();
+}
+
+function deselectPattern() {
+  S.pattern = -1;
+  ghost.visible = false;
+  syncPatternUI();
+}
+
+function rotatePattern() {
+  if (S.pattern < 0) return;
+  S.rot = (S.rot + 1) & 3;
+  let m = PATTERNS[S.pattern].mat;
+  for (let r = 0; r < S.rot; r++) m = rotCW(m);
+  uploadStampMatrix(m);
+}
+
+function placePattern(idx, rotN, cx, cy) {
+  let m = PATTERNS[idx].mat;
+  for (let r = 0; r < (rotN & 3); r++) m = rotCW(m);
+  uploadStampMatrix(m);
+  ghost.u = (cx - (m[0].length >> 1)) / S.gridN;
+  ghost.v = (cy - (m.length >> 1)) / S.gridN;
+  applyModify(3, 0, 0);
+}
+
+const ptr = { painting: 0, lastX: 0, lastY: 0, pan: null };
+
+canvas.addEventListener("pointerdown", e => {
+  canvas.setPointerCapture(e.pointerId);
+  if (e.button === 1) {
+    ptr.pan = { x: e.clientX, y: e.clientY, cx: S.centerX, cy: S.centerY };
+    e.preventDefault();
+    return;
+  }
+  if (e.button !== 0 && e.button !== 2) return;
+  if (S.pattern >= 0) {
+    updateGhost(e);
+    applyModify(e.button === 2 ? 4 : 3, 0, 0);
+    return;
+  }
+  ptr.painting = e.button === 2 ? 2 : 1;
+  const [sx, sy] = normXY(e);
+  const [gx, gy] = screenToGrid(sx, sy);
+  applyModify(ptr.painting, gx, gy);
+  ptr.lastX = e.clientX;
+  ptr.lastY = e.clientY;
+});
+
+canvas.addEventListener("pointermove", e => {
+  if (ptr.pan) {
+    const aspect = canvas.width / canvas.height;
+    const r = canvas.getBoundingClientRect();
+    S.centerX = ptr.pan.cx + (ptr.pan.x - e.clientX) / r.width * aspect / S.zoom;
+    S.centerY = ptr.pan.cy + (e.clientY - ptr.pan.y) / r.height / S.zoom;
+    return;
+  }
+  if (S.pattern >= 0) updateGhost(e);
+  if (!ptr.painting) return;
+  const [sx0, sy0] = normXY({ clientX: ptr.lastX, clientY: ptr.lastY });
+  const [sx1, sy1] = normXY(e);
+  const g0 = screenToGrid(sx0, sy0);
+  const g1 = screenToGrid(sx1, sy1);
+  let dx = g1[0] - g0[0], dy = g1[1] - g0[1];
+  dx -= Math.round(dx);
+  dy -= Math.round(dy);
+  const distCells = Math.hypot(dx, dy) * S.gridN;
+  const steps = Math.min(64, Math.max(1, Math.ceil(distCells / Math.max(1, S.brush * 0.5))));
+  for (let i = 1; i <= steps; i++) {
+    const u = g0[0] + dx * i / steps;
+    const v = g0[1] + dy * i / steps;
+    applyModify(ptr.painting, ((u % 1) + 1) % 1, ((v % 1) + 1) % 1);
+  }
+  ptr.lastX = e.clientX;
+  ptr.lastY = e.clientY;
+});
+
+const endPtr = () => { ptr.painting = 0; ptr.pan = null; };
+canvas.addEventListener("pointerup", endPtr);
+canvas.addEventListener("pointercancel", endPtr);
+canvas.addEventListener("pointerleave", () => { ghost.visible = false; });
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  const [sx, sy] = normXY(e);
+  const [gx, gy] = screenToGrid(sx, sy);
+  const aspect = canvas.width / canvas.height;
+  S.zoom = Math.min(Math.max(S.zoom * Math.exp(-e.deltaY * 0.0012), 0.5), S.gridN / 4);
+  S.centerX = gx - (sx - 0.5) * aspect / S.zoom;
+  S.centerY = gy - (sy - 0.5) / S.zoom;
+}, { passive: false });
+
+const $ = id => document.getElementById(id);
+
+const elSpeed = $("speed"), vSpeed = $("vSpeed");
+const elDensity = $("density"), vDensity = $("vDensity");
+const elTrail = $("trail"), vTrail = $("vTrail");
+const elBloomAmt = $("bloomAmt"), vBloom = $("vBloom");
+const elBrush = $("brush"), vBrush = $("vBrush");
+const elGrid = $("grid"), elPalette = $("palette");
+const btnPause = $("btnPause"), btnBloom = $("btnBloom");
+const panel = $("panel"), panelToggle = $("panelToggle");
+
+elSpeed.addEventListener("input", () => { S.speed = +elSpeed.value; vSpeed.textContent = elSpeed.value; });
+elDensity.addEventListener("input", () => { S.density = +elDensity.value / 100; vDensity.textContent = elDensity.value + "%"; });
+elTrail.addEventListener("input", () => { S.decay = 0.80 + (+elTrail.value / 100) * 0.195; vTrail.textContent = elTrail.value; });
+elBloomAmt.addEventListener("input", () => { S.bloomAmt = +elBloomAmt.value / 100; vBloom.textContent = S.bloomAmt.toFixed(1); });
+elBrush.addEventListener("input", () => { S.brush = +elBrush.value; vBrush.textContent = elBrush.value; });
+elGrid.addEventListener("change", () => setGrid(+elGrid.value));
+
+PALETTES.forEach((p, i) => {
+  const o = document.createElement("option");
+  o.value = i;
+  o.textContent = p;
+  elPalette.appendChild(o);
+});
+elPalette.addEventListener("change", () => { S.palette = +elPalette.value; });
+
+function setPaused(p) {
+  S.paused = p;
+  btnPause.textContent = p ? "▶ Старт" : "⏸ Пауза";
+  btnPause.classList.toggle("on", p);
+}
+btnPause.addEventListener("click", () => setPaused(!S.paused));
+$("btnStep").addEventListener("click", () => simStep(S.decay));
+$("btnClear").addEventListener("click", clearGrid);
+$("btnRand").addEventListener("click", () => randomize(S.density));
+
+btnBloom.addEventListener("click", () => {
+  S.bloom = !S.bloom;
+  btnBloom.textContent = S.bloom ? "✦ Bloom вкл" : "✦ Bloom выкл";
+  btnBloom.classList.toggle("on", S.bloom);
+});
+
+$("btnShot").addEventListener("click", () => {
+  draw();
+  canvas.toBlob(b => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(b);
+    a.download = "lifegpu-" + Date.now() + ".png";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+});
+
+const presetsBox = $("rulePresets");
+RULES.forEach(([name, code]) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.dataset.rule = code;
+  b.addEventListener("click", () => setRule(code));
+  presetsBox.appendChild(b);
+});
+
+const bsChecks = { b: [], s: [] };
+for (const key of ["b", "s"]) {
+  const row = $(key === "b" ? "rowB" : "rowS");
+  for (let i = 0; i <= 8; i++) {
+    const lab = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    const num = document.createElement("span");
+    num.className = "num";
+    num.textContent = i;
+    lab.appendChild(cb);
+    lab.appendChild(num);
+    lab.style.flexDirection = "column";
+    cb.addEventListener("change", readMasksFromUI);
+    row.appendChild(lab);
+    bsChecks[key].push(cb);
+  }
+}
+
+function masksToUI() {
+  for (let i = 0; i <= 8; i++) {
+    bsChecks.b[i].checked = (S.birth >> i) & 1;
+    bsChecks.s[i].checked = (S.survive >> i) & 1;
+  }
+  document.querySelectorAll("#rulePresets button").forEach(b => {
+    const [rb, rs] = ruleToMasks(b.dataset.rule);
+    b.classList.toggle("on", rb === S.birth && rs === S.survive);
+  });
+}
+
+function readMasksFromUI() {
+  let b = 0, s = 0;
+  for (let i = 0; i <= 8; i++) {
+    if (bsChecks.b[i].checked) b |= 1 << i;
+    if (bsChecks.s[i].checked) s |= 1 << i;
+  }
+  S.birth = b >>> 0;
+  S.survive = s >>> 0;
+  masksToUI();
+}
+
+function setRule(code) {
+  const [b, s] = ruleToMasks(code);
+  S.birth = b;
+  S.survive = s;
+  masksToUI();
+}
+
+function masksToRuleStr() {
+  let b = "B", s = "S";
+  for (let i = 0; i <= 8; i++) {
+    if ((S.birth >> i) & 1) b += i;
+    if ((S.survive >> i) & 1) s += i;
+  }
+  return b + "/" + s;
+}
+
+const patternsBox = $("patterns");
+PATTERNS.forEach((p, i) => {
+  const b = document.createElement("button");
+  b.textContent = p.name;
+  b.addEventListener("click", () => selectPattern(i));
+  patternsBox.appendChild(b);
+});
+
+function syncPatternUI() {
+  [...patternsBox.children].forEach((b, i) => b.classList.toggle("on", i === S.pattern));
+}
+
+function togglePanel() {
+  const hidden = panel.classList.toggle("hidden");
+  panelToggle.style.display = hidden ? "block" : "none";
+}
+$("btnHide").addEventListener("click", togglePanel);
+panelToggle.addEventListener("click", togglePanel);
+
+window.addEventListener("keydown", e => {
+  const tag = e.target.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  switch (e.code) {
+    case "Space": setPaused(!S.paused); e.preventDefault(); break;
+    case "KeyS": simStep(S.decay); break;
+    case "KeyC": clearGrid(); break;
+    case "KeyG": randomize(S.density); break;
+    case "KeyH": togglePanel(); break;
+    case "KeyR": rotatePattern(); break;
+    case "Escape": deselectPattern(); break;
+    case "BracketLeft":
+      S.brush = Math.max(1, S.brush - 1);
+      elBrush.value = S.brush;
+      vBrush.textContent = S.brush;
+      break;
+    case "BracketRight":
+      S.brush = Math.min(24, S.brush + 1);
+      elBrush.value = S.brush;
+      vBrush.textContent = S.brush;
+      break;
+    case "KeyF":
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => {});
+      break;
+  }
+});
+
+const statusEl = $("status");
+let lastUiTick = 0;
+function uiTick(t) {
+  if (t - lastUiTick < 250) return;
+  lastUiTick = t;
+  const f = Math.round(fps);
+  const sps = S.paused ? 0 : f * S.speed;
+  statusEl.innerHTML = "<b>gen</b> " + S.gen + " · " + f + " fps · " + sps + " gen/s · " +
+    S.gridN + "² · " + masksToRuleStr() + (S.paused ? " · ⏸" : "");
+}
+
+let lastT = performance.now();
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = t - lastT;
+  lastT = t;
+  if (dt > 0 && dt < 1000) fps = fps * 0.9 + (1000 / dt) * 0.1;
+  resize();
+  if (!S.paused) {
+    const perStep = Math.pow(S.decay, 1 / S.speed);
+    for (let i = 0; i < S.speed; i++) simStep(perStep);
+  }
+  draw();
+  uiTick(t);
+}
+
+window.__life = {
+  stats: () => ({ gen: S.gen, fps: Math.round(fps), grid: S.gridN, rule: masksToRuleStr(), zoom: S.zoom, paused: S.paused }),
+  probe: () => {
+    resize();
+    draw();
+    const w = canvas.width, h = canvas.height;
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let nb = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 24) nb++;
+    return { w, h, nonBlack: nb };
+  },
+  step: (n = 1) => { for (let i = 0; i < n; i++) simStep(S.decay); },
+  clear: () => clearGrid(),
+  randomize: d => randomize(d == null ? S.density : d),
+  setGrid: n => setGrid(n),
+  setRule: code => setRule(code),
+  setPaused: p => setPaused(!!p),
+  countPop: () => countPop(),
+  paint: (u, v, mode = 1) => applyModify(mode, u, v),
+  cells: () => {
+    const n = S.gridN;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, simA.fbo);
+    const px = new Uint8Array(n * n * 4);
+    gl.readPixels(0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const out = [];
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (px[(y * n + x) * 4] > 127) out.push([x, y]);
+      }
+    }
+    return out;
+  },
+  stampAt: (name, cx, cy, rot = 0) => {
+    const i = PATTERNS.findIndex(p => p.name === name);
+    if (i >= 0) placePattern(i, rot, cx, cy);
+    return i;
+  }
+};
+
+try {
+  resize();
+  masksToUI();
+  randomize(S.density);
+  requestAnimationFrame(frame);
+} catch (e) {
+  fatal("Ошибка инициализации:\n" + (e && e.message ? e.message : e));
+  throw e;
+}
+</script>
+</body>
+</html>
